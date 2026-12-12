@@ -1,83 +1,151 @@
 import tkinter as tk
-from tkinter import ttk, filedialog
-from PIL import Image, ImageTk
+from tkinter import ttk
 import cv2
-import fitz  # PyMuPDF
+from PIL import Image, ImageTk
+import os
+import datetime
+from reportlab.lib.pagesizes import letter
+from reportlab.pdfgen import canvas
+import tensorflow as tf
+import cv2
+import numpy as np
+import informe
 
-# Funciones
-def start_camera():
-    global cap, running
-    cap = cv2.VideoCapture(0)
-    running = True
-    update_frame()
+#path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Interfaz\modelo con img originales.h5" #Modelo con imagenes originales 
+#path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Interfaz\modelo con img histograma.h5" #Modelo con imagenes histograma
+#path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Interfaz\modelo con img histograma y sobel.h5" #Modelo con imagenes histograma y sobel
+#path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Interfaz\modelo con img histograma y canny.h5" #Modelo con imagenes histograma y canny
+path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Interfaz\modelo con img histograma y canny sigma3.h5" #Modelo con imagenes histograma y canny sigma3
 
-def update_frame():
-    if running:
-        ret, frame = cap.read()
+loaded_model = tf.keras.models.load_model(path)
+predicted_class = ""
+
+class CameraApp:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Camera App")
+        
+        # Lista para almacenar índices de cámaras disponibles
+        camaras_detectadas = []
+        #convierte los elementos de una lista en string 
+        def convertir_lista_a_strings(lista):
+            return [str(elemento) for elemento in lista]
+        
+        # Probar los primeros 10 índices de cámara
+        for i in range(10):
+            cap = cv2.VideoCapture(i, cv2.CAP_DSHOW)  # Usar CAP_DSHOW en Windows para evitar errores
+            if cap is not None and cap.isOpened():
+                camaras_detectadas.append(i)
+                cap.release()  # Liberar la cámara
+
+        #camaras_detectadas = convertir_lista_a_strings(camaras_detectadas)
+        print(camaras_detectadas[len(camaras_detectadas)-1])
+
+        self.cap = cv2.VideoCapture(0)
+        
+        # Configuración de la cuadrícula
+        self.root.grid_rowconfigure(0, weight=1)
+        self.root.grid_columnconfigure(0, weight=2)
+        self.root.grid_columnconfigure(1, weight=1)
+
+        # Botones de captura y finalizar
+        self.capture_button = ttk.Button(self.root, text="Captura", command=self.capture_image)
+        self.capture_button.grid(row=0, column=1, padx=10, pady=10, sticky="nw")
+        
+        self.finish_button = ttk.Button(self.root, text="Finalizar", command=self.finish_process)
+        self.finish_button.grid(row=0, column=2, padx=10, pady=10, sticky="nw")
+        
+        # Visualizador de cámara web
+        self.camera_frame = ttk.Label(self.root)
+        self.camera_frame.grid(row=1, column=0, rowspan=2, padx=10, pady=10, sticky="nsew")
+        
+        # Área de texto para resultados
+        self.result_text = tk.Text(self.root, height=5, width=30)
+        self.result_text.grid(row=1, column=1, columnspan=2, padx=10, pady=10, sticky="n")
+        
+        # Visualizador de PDF (placeholder)
+        self.pdf_frame = ttk.Label(self.root, text="Visualizador de PDF")
+        self.pdf_frame.grid(row=2, column=1, columnspan=2, padx=10, pady=10, sticky="nsew")
+        
+        self.root.protocol("WM_DELETE_WINDOW", self.on_closing)
+        
+        self.update_camera_frame()
+    
+    def update_camera_frame(self):
+        ret, frame = self.cap.read()
         if ret:
-            frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            img = Image.fromarray(frame)
+            self.current_frame = frame
+            cv2image = cv2.cvtColor(frame, cv2.COLOR_BGR2RGBA)
+            img = Image.fromarray(cv2image)
             imgtk = ImageTk.PhotoImage(image=img)
-            lbl_video.imgtk = imgtk
-            lbl_video.configure(image=imgtk)
-        lbl_video.after(10, update_frame)
+            self.camera_frame.imgtk = imgtk
+            self.camera_frame.configure(image=imgtk)
+        self.root.after(10, self.update_camera_frame)
+    
+    def capture_image(self):
+        self.captured_image = self.current_frame
+        path_image = "captured_image.jpg"
+        cv2.imwrite(path_image, self.captured_image)
+        self.result_text.insert(tk.END, "Imagen capturada.\n")
+        self.predict_image(path_image)
+        
+    
+    def finish_process(self):
+        now = datetime.datetime.now()
+        folder_path = f"C:/Users/susal/Desktop/{now.strftime('%B')}/{now.strftime('%d')}/"
+        os.makedirs(folder_path, exist_ok=True)
+        file_path = os.path.join(folder_path, f"Informe de resultados_{now.strftime('%Y_%m_%d_%H_%m_%s')}.docx")
+        
+        predicted_class = self.predict_image()
 
-def capture_image():
-    if running:
-        ret, frame = cap.read()
-        if ret:
-            cv2.imwrite("capture.jpg", frame)
-            lbl_text.configure(text="Image Captured")
+        self.crear_informe("Cliente Ejemplo", "Dirección Ejemplo", "RFC123456", "Destinatario Ejemplo",
+              "2024-10-23", "Muestra 1", "100% ALGODON", False)
 
-def stop_camera():
-    global running
-    running = False
-    cap.release()
-    lbl_video.configure(image='')
+        """
+        c = canvas.Canvas(file_path, pagesize=letter)
+        c.drawString(100, 750, "Informe de Resultados")
+        c.drawString(100, 730, f"Fecha: {now.strftime('%Y-%m-%d %H:%M:%S')}")
+        c.drawImage("captured_image.jpg", 100, 500, width=400, height=300)
+        c.showPage()
+        c.save()"""
+        
+        self.result_text.insert(tk.END, f"PDF guardado en: {file_path}\n")
+    
+    def histograma (img):
+        for i, line in enumerate(img):
+            for j, pixel in enumerate(line):
+                value =  img[i][j]
+                #print (value)
+                if value < 65:
+                    img[i][j] = 0
+        return img
 
-def open_pdf():
-    file_path = filedialog.askopenfilename(filetypes=[("PDF files", "*.pdf")])
-    if file_path:
-        show_pdf(file_path)
 
-def show_pdf(file_path):
-    doc = fitz.open(file_path)
-    page = doc.load_page(0)
-    pix = page.get_pixmap()
-    img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
-    imgtk = ImageTk.PhotoImage(image=img)
-    lbl_pdf.imgtk = imgtk
-    lbl_pdf.configure(image=imgtk)
+    def predict_image(self, image_path):
+        #imagen = cv2.imread(image_path, cv2.IMREAD_GRAYSCALE)
+        img_width, img_height = 150, 150
 
-# Configuración de la interfaz
-root = tk.Tk()
-root.title("Interfaz de Cámara Web")
-root.geometry("1000x700")
+        img = cv2.imread(image_path, cv2.IMREAD_GRAYSCALE)
+       
+        img = self.histograma(img)
 
-# Visualizador de la cámara web
-lbl_video = ttk.Label(root)
-lbl_video.place(x=10, y=10, width=660, height=480)
+        img = tf.keras.preprocessing.image.load_img(image_path, target_size=(img_width, img_height), color_mode='grayscale')   
+        img_array = tf.keras.preprocessing.image.img_to_array(img)
+        img_array = tf.expand_dims(img_array, 0)  # Crear una "batch" de tamaño 1
 
-# Botones
-btn_capture = ttk.Button(root, text="Capturar Imagen", command=capture_image)
-btn_capture.place(x=680, y=10, width=150, height=30)
+        predictions = loaded_model.predict(img_array)
+        class_names = ['Acrilico', 'Algodon', 'Fibra sintetica', 'Otro']
+        predicted_class = class_names[tf.argmax(predictions[0])]
+        print(f"Predicted class: {predicted_class}")
 
-btn_stop = ttk.Button(root, text="Finalizar", command=stop_camera)
-btn_stop.place(x=680, y=50, width=150, height=30)
+    def on_closing(self):
+        self.cap.release()
+        self.root.destroy()
 
-# Visualizador de texto
-lbl_text = ttk.Label(root, text="")
-lbl_text.place(x=680, y=90, width=300, height=30)
 
-# Visualizador de PDF
-lbl_pdf = ttk.Label(root)
-lbl_pdf.place(x=10, y=500, width=980, height=200)
 
-# Botón para abrir PDF
-btn_open_pdf = ttk.Button(root, text="Abrir PDF", command=open_pdf)
-btn_open_pdf.place(x=680, y=130, width=150, height=30)
 
-# Iniciar la cámara
-start_camera()
-
-root.mainloop()
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = CameraApp(root)
+    root.mainloop()
