@@ -1,4 +1,4 @@
-#Librerias para interfaz y uso general
+# Librerias para interfaz y uso general
 import tkinter as tk
 from tkinter import ttk
 import cv2
@@ -6,16 +6,11 @@ from PIL import Image, ImageTk
 import os
 import datetime
 import informe  # Importar el módulo informe
-#Librerias para modelo de red nuronal
 import tensorflow as tf
-#from tensorflow.keras.preprocessing.image import ImageDataGenerator
-#from tensorflow.keras.models import Sequential
-#from tensorflow.keras.layers import Conv2D, MaxPooling2D, Flatten, Dense, Dropout
-#from tensorflow.keras.callbacks import ModelCheckpoint
-import matplotlib.pyplot as plt
-import cv2
 import numpy as np
-from matplotlib import pyplot as plt
+import shutil
+from scipy.signal import find_peaks
+import matplotlib.pyplot as plt
 
 class CameraApp:
     def __init__(self, root):
@@ -29,12 +24,6 @@ class CameraApp:
         self.root.grid_columnconfigure(0, weight=2)
         self.root.grid_columnconfigure(1, weight=1)
 
-        """# Botones de captura y finalizar
-        self.capture_button = ttk.Button(self.root, text="Captura", command=self.capture_image)
-        self.capture_button.grid(row=0, column=1, padx=10, pady=10, sticky="nw")
-        
-        self.finish_button = ttk.Button(self.root, text="Finalizar", command=self.finish_process)
-        self.finish_button.grid(row=0, column=2, padx=10, pady=10, sticky="nw")"""
         # Botones de captura, procesar y finalizar
         self.capture_button = ttk.Button(self.root, text="Captura", command=self.capture_image)
         self.capture_button.grid(row=0, column=1, padx=10, pady=10, sticky="nw")
@@ -51,17 +40,35 @@ class CameraApp:
         
         # Área de texto para resultados
         self.result_text = tk.Text(self.root, height=5, width=30)
-        self.result_text.grid(row=1, column=1, columnspan=2, padx=10, pady=10, sticky="n")
-        
-        # Visualizador de PDF (placeholder)
-        self.pdf_frame = ttk.Label(self.root, text="Visualizador de PDF")
-        self.pdf_frame.grid(row=2, column=1, columnspan=2, padx=10, pady=10, sticky="nsew")
+        self.result_text.grid(row=1, column=1, columnspan=3, padx=10, pady=10, sticky="n")
         
         self.root.protocol("WM_DELETE_WINDOW", self.on_closing)
         
         self.update_camera_frame()
-    
-   
+
+    def detectar_umbral_por_histograma(imagen, self):
+        """
+        Detecta el valor mínimo después del pico de luz en el histograma de la imagen.
+
+        Args:
+            imagen (numpy.ndarray): Imagen en escala de grises.
+
+        Returns:
+            int: Valor del umbral detectado.
+        """
+        # Calcular el histograma de la imagen
+        histograma = cv2.calcHist([imagen], [0], None, [256], [0, 256]).flatten()
+        # Detectar los mínimos locales en el histograma
+        inverted_histogram = -histograma
+        valleys, _ = find_peaks(inverted_histogram)
+        # Detectar el índice del pico principal (máximo del histograma)
+        pico_maximo = np.argmax(histograma)
+        # Buscar el primer valle después del pico máximo
+        valle_despues_pico = next((v for v in valleys if v > pico_maximo), None)
+        if valle_despues_pico is None:
+            raise ValueError("No se encontró un mínimo después del pico principal.")
+        
+        return valle_despues_pico
 
     def update_camera_frame(self):
         ret, frame = self.cap.read()
@@ -73,73 +80,83 @@ class CameraApp:
             self.camera_frame.imgtk = imgtk
             self.camera_frame.configure(image=imgtk)
         self.root.after(10, self.update_camera_frame)
-    
-    """def capture_image(self):
-        self.captured_image = self.current_frame
-        path_image = "captured_image.jpg"
-        cv2.imwrite(path_image, self.captured_image)
-        self.result_text.insert(tk.END, "Imagen capturada.\n")"""
-    
 
     def capture_image(self):
         self.captured_image = self.current_frame
-        path_image = "captured_image.jpg"
+        self.image_path = "captured_image.jpg"
+        # Redimensionar la imagen a 150x150 píxeles
+        #resized_image = cv2.resize(self.captured_image, (150, 150), interpolation=cv2.INTER_AREA)
         # Redimensionar la imagen a 224x224 píxeles
         resized_image = cv2.resize(self.captured_image, (224, 224), interpolation=cv2.INTER_AREA)
         # Guardar la imagen redimensionada
-        cv2.imwrite(path_image, resized_image)
+        cv2.imwrite(self.image_path, resized_image)
+        #cv2.imwrite(self.image_path, imagen_filtrada)
         # Mostrar mensaje en la interfaz
         self.result_text.insert(tk.END, "Imagen capturada.\n")
 
     def process_image(self):
         if not hasattr(self, 'image_path') or not os.path.exists(self.image_path):
-            self.result_text.insert(tk.END, "No se ha capturado ninguna imagen para procesar.\n")
+            self.result_text.insert(tk.END, "\nNo se ha capturado ninguna imagen para procesar.\n")
             return
 
         def predict_image(image_path):
             # Modelo de ejemplo (reemplaza con tu modelo)
-            path = r"G:\\Mi unidad\\Materias\\Trabajo Terminal 2\\Redes con imagenes 224 x 224\\Modelo_1_img_ori.h5"
+            #path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Redes con imagenes 224 x 224\Modelo_1_v2_img_ori.h5"
+            path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Redes con imagenes 224 x 224\version 2\modelo_binario_mejorado_2.h5"
+            #path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Redes con imagenes 224 x 224\version 2\modelo_binario_mejorado_2.h5"  # Cambia por la ruta de tu modelo
+            #path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Redes con imagenes 224 x 224\version 2\modelo_binario_mejorado_2_sobel.h5"  # Cambia por la ruta de tu modelo
+            #path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Redes con imagenes 224 x 224\version 2\modelo_binario_mejorado_2_histograma.h5"  # Cambia por la ruta de tu modelo
+
+            #Modelo VGG16 
+            #path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Redes con imagenes 224 x 224\Red VGG16\version 2\Modelo_1_img_his.h5"
+            
             loaded_model = tf.keras.models.load_model(path)
 
-            img = cv2.imread(image_path, cv2.IMREAD_GRAYSCALE)
+            img = cv2.imread(image_path, cv2.IMREAD_GRAYSCALE) #imagne en escalas grises 
+            #img = cv2.imread(image_path) #imagen a colores 
             img_array = tf.keras.preprocessing.image.img_to_array(img)
             img_array = tf.expand_dims(img_array, 0)  # Crear una "batch" de tamaño 1
 
             predictions = loaded_model.predict(img_array)
-            class_names = ['Acrilico', 'Algodon', 'Fibra sintetica', 'Otro']
+            class_names = ['Algodon', 'Fibra sintetica']
             predicted_class = class_names[tf.argmax(predictions[0])]
             return predicted_class
 
         # Obtener resultado de la predicción
-        resultado = predict_image("G:\Mi unidad\Materias\Trabajo Terminal 2\Interfaz\captured_image.jpg")
+        resultado = predict_image(self.image_path)
         self.result_text.insert(tk.END, f"\nResultado: {resultado}\n")
-
 
     def finish_process(self):
         def predict_image(image_path):
             #modelos con imagenes de 150 x 150
-            path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Redes con imagenes 150 x 150\Modelo_V2_1_img_ori.h5" #Modelo con imagenes originales 
+            #path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Redes con imagenes 150 x 150\Modelo_V2_1_img_ori.h5" #Modelo con imagenes originales 
             #path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Redes con imagenes 150 x 150\Modelo_2_img_his.h5" #Modelo con imagenes histograma
             #path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Redes con imagenes 150 x 150\Modelo_3_img_sobel.h5" #Modelo con imagenes histograma y sobel
             #path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Redes con imagenes 150 x 150\Modelo_4_img_canny.h5" #Modelo con imagenes histograma y canny
             #path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Redes con imagenes 150 x 150\Modelo_5_img_canny.h5" #Modelo con imagenes histograma y canny sigma3
             
             #modelos con imagenes de 224 x 224
-            #path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Redes con imagenes 224 x 224\Modelo_1_img_ori.h5" #Modelo con imagenes originales 
-            #path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Redes con imagenes 224 x 224\Modelo_2_img_his.h5" #Modelo con imagenes histograma
-            #path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Redes con imagenes 224 x 224\Modelo_3_img_sob.h5" #Modelo con imagenes histograma y sobel
-            #path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Redes con imagenes 224 x 224\Modelo_4_img_canny.h5"#Modelo con imagenes histograma y canny
-            
+            #path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Redes con imagenes 224 x 224\Modelo_1_v2_img_ori.h5"
+            path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Redes con imagenes 224 x 224\version 2\modelo_binario_mejorado_2.h5"
+            #path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Redes con imagenes 224 x 224\version 2\modelo_binario_mejorado_2.h5"  # Cambia por la ruta de tu modelo
+            #path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Redes con imagenes 224 x 224\version 2\modelo_binario_mejorado_2_sobel.h5"  # Cambia por la ruta de tu modelo
+            #path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Redes con imagenes 224 x 224\version 2\modelo_binario_mejorado_2_histograma.h5"  # Cambia por la ruta de tu modelo
+
+            #Modelo VGG16 
+            #path = r"G:\Mi unidad\Materias\Trabajo Terminal 2\Redes con imagenes 224 x 224\Red VGG16\version 2\Modelo_1_img_his.h5"
+
             loaded_model = tf.keras.models.load_model(path)
 
-            img = cv2.imread(image_path, cv2.IMREAD_GRAYSCALE)
+            img = cv2.imread(image_path, cv2.IMREAD_GRAYSCALE) #imagne en escalas grises 
+            #img = cv2.imread(image_path) #imagen a colores 
         
             img_array = tf.keras.preprocessing.image.img_to_array(img)
             img_array = tf.expand_dims(img_array, 0)  # Crear una "batch" de tamaño 1
 
             predictions = loaded_model.predict(img_array)
-            print(predictions)
-            class_names = ['Acrilico', 'Algodon', 'Fibra sintetica']
+            #print(predictions)
+            #class_names = ['Acrilico', 'Algodon', 'Fibra sintetica']
+            class_names = ['Algodon', 'Fibra sintetica']
             #class_names = ['Poliester', 'Algodon', 'Acrilico', 'Indefinido']
             predicted_class = class_names[tf.argmax(predictions[0])]
             #print(f"Predicted class: {predicted_class}")
@@ -180,7 +197,7 @@ class CameraApp:
 
         #Prediccion de tela
         resultado = predict_image("G:\Mi unidad\Materias\Trabajo Terminal 2\Interfaz\captured_image.jpg")
-        print (resultado)
+        #print (resultado)
         resultado = "100 % " + resultado
         print (resultado) 
         
@@ -197,12 +214,19 @@ class CameraApp:
                 metodo_acreditado=True,
                 file_path=file_path
             )
-            self.result_text.insert(tk.END, f"Informe generado en: {file_path}\n")
+            self.result_text.insert(tk.END, f"\nInforme generado en: {file_path}\n")
         except Exception as e:
             self.result_text.insert(tk.END, f"Error al generar el informe: {str(e)}\n")
-    
+
+
+        if hasattr(self, 'image_path') and os.path.exists(self.image_path):
+            os.remove(self.image_path)  # Eliminar la imagen capturada
+        self.result_text.insert(tk.END, "\nImagen eliminada.\n")
+        
+
     def on_closing(self):
         self.cap.release()
+        #self.finish_process()
         self.root.destroy()
 
 if __name__ == "__main__":
